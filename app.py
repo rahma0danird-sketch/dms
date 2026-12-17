@@ -852,18 +852,26 @@ def ctitle(icon, text):
     return f'<div class="ctitle"><span class="cicon">{icon}</span>{text}</div>'
 
 
+def ton(val):
+    """'547,165 kg' -> '= 547.2 ton'. Selain kg tidak ditampilkan."""
+    if not val.endswith(" kg"):
+        return ""
+    t = float(val[:-3].replace(",", "")) / 1000
+    return f'<div style="font-size:13px;font-weight:600;color:#35496F">= {t:,.1f} ton</div>'
+
+
 def kc(cls, icon, label, val, note=""):
     """KPI sederhana (tanpa sparkline)."""
     n = f'<div class="kpi-d na">{note}</div>' if note else ""
     return (f'<div class="kpi {cls}"><div class="kpi-ic">{icon}</div><div class="kpi-tx">'
-            f'<div class="kpi-lb">{label}</div><div class="kpi-val">{val}</div>{n}</div></div>')
-
+            f'<div class="kpi-lb">{label}</div><div class="kpi-val">{val}</div>{ton(val)}{n}</div></div>')
 
 def kesimpulan(teks):
     """Kotak kesimpulan otomatis di atas tiap halaman."""
+    if page in ("ringkasan", "dashboard", "keluar"):
+        return   # disembunyikan di Home, Sampah Masuk, Sampah Keluar
     html('<div class="insight slim"><div class="ih"><span class="ib">💡</span>Kesimpulan Singkat</div>'
          f'<p>{teks}</p><div class="lf">{LEAF_INS}</div></div>')
-
 
 def panduan_baca(teks):
     html(f'<div class="read-guide">{teks}</div>')
@@ -981,7 +989,7 @@ def spark(vals, color, uid, w=150, h=46):
 def kpi(cls, icon, label, value, dhtml, sp):
     """KPI lengkap: nilai + panah tren 7 hari + sparkline."""
     return (f'<div class="kpi {cls}"><div class="kpi-ic">{icon}</div>'
-            f'<div class="kpi-tx"><div class="kpi-lb">{label}</div><div class="kpi-val">{value}</div>{dhtml}</div>'
+            f'<div class="kpi-tx"><div class="kpi-lb">{label}</div><div class="kpi-val">{value}</div>{ton(value)}{dhtml}</div>'
             f'<div class="kpi-sp">{sp}</div></div>')
 
 
@@ -1580,16 +1588,16 @@ if page == "dashboard" and msk == "internasional":
         f"<b>{bm['Berat (kg)'].mean():,.0f} kg</b> per hari. Hari tersibuk: "
         f"<b>{fmt_date(top['Tanggal'])}</b> ({top['Berat (kg)']:,.0f} kg)."
         + tren_kata(d_int))
+
     html('<div class="kpi-grid">'
          + kpi("orange", ICON_TRASH, "Total Sampah Masuk Internasional", f"{bm['Berat (kg)'].sum():,.0f} kg",
                delta_html(d_int), spark(bm["Berat (kg)"], "#F5A524", "si1"))
-         + kpi("blue", ICON_LINE, "Rata-rata per Hari", f"{bm['Berat (kg)'].mean():,.0f} kg",
-               '<div class="kpi-d na">Total ÷ jumlah hari</div>', spark(bm["Berat (kg)"], "#3B8BEB", "si2"))
-         + kpi("purple", ICON_BAR, "Hari Tersibuk", f"{top['Berat (kg)']:,.0f} kg",
+         + kpi("blue", ICON_LINE, "Rata-rata Sampah Masuk per Hari", f"{bm['Berat (kg)'].mean():,.0f} kg",
+               "", spark(bm["Berat (kg)"], "#3B8BEB", "si2"))
+         + kpi("purple", ICON_BAR, "Sampah Masuk Tertinggi", f"{top['Berat (kg)']:,.0f} kg",
                f'<div class="kpi-d na">{fmt_date(top["Tanggal"])}</div>', "")
-         + kpi("green", ICON_CUBE, "Hari Tercatat", f"{len(bm)}",
-               f'<div class="kpi-d na">{fmt_date(a)} – {fmt_date(b)}</div>', "")
          + '</div>')
+
     with st.container(key="card_masuk_intl"):
         html(ctitle(ICON_BAR, "Total Sampah Masuk Internasional Harian (kg)"))
         g = ringkas(bm, "Berat (kg)")
@@ -1667,7 +1675,7 @@ if page == "nilai" or (page == "keluar" and kel == "internasional"):
             + (f" Abu yang dibuang <b>{abu['Abu'].sum():,.0f} kg</b>." if ada_abu else ""))
         html('<div class="kpi-grid">'
              + kc("orange", ICON_OUT, "Total Berat Dibakar", f"{bk['Berat (kg)'].sum():,.0f} kg")
-             + kc("blue", ICON_LINE, "Rata-rata per Hari", f"{bk['Berat (kg)'].mean():,.0f} kg")
+             + kc("blue", ICON_LINE, "Rata-rata Sampah Dibakar per Hari", f"{bk['Berat (kg)'].mean():,.0f} kg")
              + (kc("purple", ICON_TRASH, "Total Pembuangan Abu", f"{abu['Abu'].sum():,.0f} kg")
                 if ada_abu else "")
              + '</div>')
@@ -2112,6 +2120,125 @@ if page == "ringkasan":
             st.plotly_chart(fig, config=PLOT_CFG, **STRETCH)
     st.stop()
 
+css("""<style>
+.insight .ip { display:flex; gap:12px; background:#fff; border-radius:14px; padding:12px 14px;
+  margin-bottom:10px; position:relative; z-index:1; }
+.insight .ip .ie { font-size:20px; line-height:1.3; }
+.insight .ip > div > b { display:block; color:#0B2A6B; font-size:14px; margin-bottom:2px; }
+</style>""")
+
+NAMA_HARI = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
+
+
+def kotak_insight(poin, tinggi):
+    isi = "".join(
+        f'<div class="ip"><span class="ie">{ikon}</span><div><b>{judul_}</b><p>{teks_}</p></div></div>'
+        for ikon, judul_, teks_ in poin)
+    html(f'<div class="insight" style="min-height:{tinggi}px"><div class="ih"><span class="ib">💡</span>'
+         f'Apa Artinya?</div>{isi}</div>')
+
+
+def banding_bulan(kolom, akhir):
+    """Rata-rata per hari: bulan terakhir di periode vs bulan sebelumnya."""
+    nilai = full[kolom].sum(axis=1)
+    beroperasi = full["Total masuk"] > 0
+    bulan = full["Tanggal"].dt.to_period("M")
+    ini = pd.Timestamp(akhir).to_period("M")
+    m_ini = beroperasi & (bulan == ini) & (full["Tanggal"].dt.date <= akhir)
+    m_lalu = beroperasi & (bulan == ini - 1)
+    if m_ini.sum() < 7 or m_lalu.sum() < 7:
+        return None
+    a, b = nilai[m_ini].mean(), nilai[m_lalu].mean()
+    if not b:
+        return None
+    persen = (a - b) / b * 100
+    if abs(persen) < 3:
+        arah = "hampir sama dengan"
+    else:
+        arah = f"<b>{'naik' if persen > 0 else 'turun'} {abs(persen):.0f}%</b> dibanding"
+    return (f"Rata-rata {a / 1000:,.1f} ton per hari di {BULAN[ini.month - 1]}, {arah} "
+            f"{BULAN[(ini - 1).month - 1]} ({b / 1000:,.1f} ton).")
+
+
+def banding_bulan(kolom, akhir, apa):
+    """Rata-rata per hari: bulan terakhir di periode vs bulan sebelumnya."""
+    nilai = full[kolom].sum(axis=1)
+    beroperasi = full["Total masuk"] > 0
+    bulan = full["Tanggal"].dt.to_period("M")
+    ini = pd.Timestamp(akhir).to_period("M")
+    m_ini = beroperasi & (bulan == ini) & (full["Tanggal"].dt.date <= akhir)
+    m_lalu = beroperasi & (bulan == ini - 1)
+    if m_ini.sum() < 7 or m_lalu.sum() < 7:
+        return None
+    a, b = nilai[m_ini].mean(), nilai[m_lalu].mean()
+    if not b:
+        return None
+    persen = (a - b) / b * 100
+    if round(abs(persen)) == 0:
+        arah = "hampir sama dengan"
+    else:
+        arah = f"{'lebih banyak' if persen > 0 else 'lebih sedikit'} {abs(persen):.0f}% dari"
+    nama_ini = NAMA_BULAN[ini.month - 1].title()
+    nama_lalu = NAMA_BULAN[(ini - 1).month - 1].title()
+    return (f"Di bulan {nama_ini}, {apa} rata-rata <b>{a / 1000:,.1f} ton per hari</b>, "
+            f"{arah} bulan {nama_lalu} ({b / 1000:,.1f} ton).")
+
+
+def insight_masuk():
+    poin = []
+
+    tren = banding_bulan(MASUK, d1, "sampah yang masuk")
+    if tren:
+        poin.append(("📅", "Dibanding bulan lalu", tren))
+
+    harian = df[df["Total masuk"] > 0]
+    if len(harian) >= 14:
+        per_hari = harian.groupby(harian["Tanggal"].dt.dayofweek)["Total masuk"].mean()
+        hari = NAMA_HARI[per_hari.idxmax()]
+        poin.append(("🚛", f"Sampah paling banyak datang di hari {hari}",
+                     f"Setiap hari {hari}, sampah yang masuk rata-rata "
+                     f"<b>{per_hari.max() / 1000:,.1f} ton</b>. Rata-rata semua hari "
+                     f"{harian['Total masuk'].mean() / 1000:,.1f} ton."))
+
+    sumber = df[MASUK].sum().sort_values(ascending=False)
+    if sumber.sum() > 0:
+        dua = " dan ".join(c.replace("Masuk ", "") for c in sumber.index[:2])
+        bagian = sumber.iloc[:2].sum() / sumber.sum() * 100
+        poin.append(("🎯", "Asal sampah terbanyak",
+                     f"Dari setiap 100 kg sampah, sekitar <b>{bagian:.0f} kg</b> berasal dari {dua}."))
+
+    kotak_insight(poin, 430)
+
+
+def insight_keluar():
+    poin = []
+    keluar = df[KELUAR].sum()
+    total = keluar.sum()
+    masuk = df[MASUK].sum().sum()
+
+    if total > 0:
+        guna = round((keluar["Keluar offtaker"] + keluar["Keluar RDF"]) / total * 100)
+        poin.append(("♻️", "Sampah yang masih bisa dipakai",
+                     f"Dari setiap 100 kg sampah yang keluar, <b>{guna} kg</b> masih dimanfaatkan "
+                     f"(diambil penerima atau dijadikan bahan bakar). "
+                     f"Sisanya {100 - guna} kg dibuang."))
+
+    if masuk > 0:
+        rasio = total / masuk * 100
+        if rasio <= 100:
+            teks_ = (f"Dari setiap 100 kg sampah yang datang, baru <b>{rasio:.0f} kg</b> "
+                     "yang tercatat sudah dikirim keluar.")
+        else:
+            teks_ = ("Sampah yang dikirim keluar lebih banyak daripada yang datang, "
+                     "kemungkinan termasuk sampah dari periode sebelumnya.")
+        poin.append(("⚖️", "Berapa yang sudah keluar?", teks_))
+
+    tren = banding_bulan(["Keluar Residu"], d1, "sampah yang dibuang")
+    if tren:
+        poin.append(("🗑️", "Sampah yang dibuang", tren))
+
+    kotak_insight(poin, 390)
+
 # ---------- 1b. SAMPAH KELUAR · DOMESTIK (catatan harian) ----------
 if page == "keluar":
     pk_ = st.session_state.get("keluar_btn") or "Semua"
@@ -2138,12 +2265,10 @@ if page == "keluar":
     html('<div class="kpi-grid">'
          + kpi("purple", ICON_OUT, "Total Sampah Keluar" + lab, f"{tot_k:,.0f} kg",
                delta_html(d_kel), spark(keluar_sel, "#8B6CF0", "sk1"))
-         + kpi("green", ICON_LINE, "Rata-rata per Hari", f"{keluar_sel.mean():,.0f} kg",
-               '<div class="kpi-d na">Total ÷ jumlah hari</div>', spark(keluar_sel, "#2FBF7A", "sk2"))
-         + kpi("orange", ICON_BAR, "Hari Terpadat", f"{keluar_sel.max():,.0f} kg",
+         + kpi("green", ICON_LINE, "Rata-rata Sampah Keluar" + lab + " per Hari",
+               f"{keluar_sel.mean():,.0f} kg", "", spark(keluar_sel, "#2FBF7A", "sk2"))
+         + kpi("orange", ICON_BAR, "Sampah Keluar" + lab + " Tertinggi", f"{keluar_sel.max():,.0f} kg",
                f'<div class="kpi-d na">{fmt_date(hari_top["Tanggal"])}</div>', "")
-         + kpi("blue", ICON_CUBE, "Hari Tercatat", f"{len(df)}",
-               f'<div class="kpi-d na">{fmt_date(d0)} – {fmt_date(d1)}</div>', "")
          + '</div>')
 
     with st.container(key="card_keluar_harian"):
@@ -2165,13 +2290,17 @@ if page == "keluar":
         fig.update_yaxes(title_text="Kg", title_font=dict(size=12, color="#1B2A4A"))
         st.plotly_chart(fig, config=PLOT_CFG, **STRETCH)
 
-    with st.container(key="card_keluar_proporsi"):
-        html(ctitle(ICON_PIE, "Persentase Sampah Keluar Berdasarkan Jenis Pembuangan"))
-        st.plotly_chart(
-            donut([LBL_KEL[c] for c in kr.index], list(kr.values),
-                  [KEL_WARNA[c] for c in kr.index], kr.sum(),
-                  pull=[0.06 if (pk_ != "Semua" and c in ksel) else 0 for c in kr.index]),
-            config=PLOT_CFG, **STRETCH)
+        kiri, kanan = st.columns([1.2, 1])
+    with kiri:
+        with st.container(key="card_keluar_proporsi"):
+            html(ctitle(ICON_PIE, "Persentase Sampah Keluar Berdasarkan Jenis Pembuangan"))
+            st.plotly_chart(
+                donut([LBL_KEL[c] for c in kr.index], list(kr.values),
+                      [KEL_WARNA[c] for c in kr.index], kr.sum(),
+                      pull=[0.06 if (pk_ != "Semua" and c in ksel) else 0 for c in kr.index]),
+                config=PLOT_CFG, **STRETCH)
+    with kanan:
+        insight_keluar()
 
     with st.expander("Lihat data detail"):
         tampil = df[["Tanggal"] + KELUAR + ["Total keluar"]].copy()
@@ -2208,16 +2337,15 @@ if page == "dashboard":
     html('<div class="kpi-grid">'
          + kpi("blue", ICON_TRASH, "Total Sampah Masuk" + lab, f"{tot_masuk:,.0f} kg",
                delta_html(d_masuk), spark(masuk_sel, "#3B8BEB", "sp1"))
-         + kpi("green", ICON_LINE, "Rata-rata per Hari", f"{masuk_sel.mean():,.0f} kg",
-               '<div class="kpi-d na">Total ÷ jumlah hari</div>', spark(masuk_sel, "#2FBF7A", "sp2"))
-         + kpi("orange", ICON_BAR, "Hari Tersibuk", f"{masuk_sel.max():,.0f} kg",
+         + kpi("green", ICON_LINE, "Rata-rata Sampah Masuk" + lab + " per Hari",
+               f"{masuk_sel[masuk_sel > 0].mean() if tot_masuk else 0:,.0f} kg",
+               "", spark(masuk_sel, "#2FBF7A", "sp2"))
+         + kpi("orange", ICON_BAR, "Sampah Masuk" + lab + " Tertinggi", f"{masuk_sel.max():,.0f} kg",
                f'<div class="kpi-d na">{fmt_date(hari_top["Tanggal"])}</div>', "")
-         + kpi("purple", ICON_CUBE, "Hari Tercatat", f"{len(df)}",
-               f'<div class="kpi-d na">{fmt_date(d0)} – {fmt_date(d1)}</div>', "")
          + '</div>')
 
     with st.container(key="card_masuk"):
-        html(ctitle(ICON_BAR, "Toatal Sampah Masuk Harian Berdasarkan Sumber Area (kg)"))
+        html(ctitle(ICON_BAR, "Total Sampah Masuk Harian Berdasarkan Sumber Area (kg)"))
         if hasattr(st, "pills"):
             st.pills("Sumber", list(OPSI_MASUK), default="Semua", selection_mode="single",
                      label_visibility="collapsed", key="masuk_btn")
@@ -2235,14 +2363,18 @@ if page == "dashboard":
         fig.update_yaxes(title_text="Kg", title_font=dict(size=12, color="#1B2A4A"))
         st.plotly_chart(fig, config=PLOT_CFG, **STRETCH)
 
-    with st.container(key="card_sumber"):
-        html(ctitle(ICON_PIE, "Persentase Sampah Masuk Berdasarkan Sumber Area"))
-        st.plotly_chart(
-            donut([c.replace("Masuk ", "") for c in rs.index], list(rs.values),
-                  [C_MAP[c] for c in rs.index], rs.sum(),
-                  pull=[0.06 if (pm_ != "Semua" and c in msel) else 0 for c in rs.index]),
-            config=PLOT_CFG, **STRETCH)
-        st.caption("Sampah Internasional tidak dihitung di sini karena langsung dibakar.")
+        kiri, kanan = st.columns([1.2, 1])
+    with kiri:
+        with st.container(key="card_sumber"):
+            html(ctitle(ICON_PIE, "Persentase Sampah Masuk Berdasarkan Sumber Area"))
+            st.plotly_chart(
+                donut([c.replace("Masuk ", "") for c in rs.index], list(rs.values),
+                      [C_MAP[c] for c in rs.index], rs.sum(),
+                      pull=[0.06 if (pm_ != "Semua" and c in msel) else 0 for c in rs.index]),
+                config=PLOT_CFG, **STRETCH)
+            st.caption("Sampah Internasional tidak dihitung di sini karena langsung dibakar.")
+    with kanan:
+        insight_masuk()
 
     with st.expander("Lihat data detail"):
         tampil = df[["Tanggal"] + MASUK + ["Total masuk"]].copy()
