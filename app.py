@@ -391,6 +391,7 @@ HERO = """
  <rect x="62" y="110" width="9" height="60" fill="#7A5A3A"/><circle cx="66" cy="90" r="40" fill="#3EA95A"/><circle cx="44" cy="106" r="26" fill="#52BB6B"/><circle cx="92" cy="108" r="24" fill="#2F9650"/>
  <rect x="124" y="128" width="7" height="42" fill="#7A5A3A"/><circle cx="127" cy="116" r="24" fill="#4DB765"/>
  <rect x="470" y="130" width="7" height="40" fill="#7A5A3A"/><circle cx="474" cy="116" r="26" fill="#3EA95A"/><circle cx="498" cy="128" r="18" fill="#52BB6B"/>
+ <g class="truk">
  <rect x="206" y="82" width="170" height="64" rx="8" fill="#3FA75B"/>
  <rect x="206" y="82" width="170" height="14" rx="7" fill="#2F9650"/>
  <path d="M376 96h40l22 26v24h-62z" fill="#58BC6B"/><path d="M388 102h22l14 18h-36z" fill="#CFE6FF"/>
@@ -398,6 +399,7 @@ HERO = """
  <circle cx="248" cy="156" r="15" fill="#2D3A55"/><circle cx="248" cy="156" r="6" fill="#B8C4DA"/>
  <circle cx="406" cy="156" r="15" fill="#2D3A55"/><circle cx="406" cy="156" r="6" fill="#B8C4DA"/>
  <text x="291" y="132" font-size="46" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI Symbol, Arial">♻</text>
+ </g>
 </svg>
 """
 
@@ -845,6 +847,43 @@ def load_bakar() -> pd.DataFrame:
     return _satukan(_gabung(_bakar1, "Data sampah terbakar"))
 _pakai(load_daftar()[-1][2])
 
+# ===== PERBAIKAN STRUKTUR SHEET NOV & DES =====
+@st.cache_data(ttl=300, show_spinner=False)
+def _unduh_xlsx(sid) -> bytes:
+    from urllib.request import Request, urlopen
+    url = f"https://docs.google.com/spreadsheets/d/{sid}/export?format=xlsx"
+    req = Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    return urlopen(req, timeout=60).read()
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def baca_csv(url, **kw):   # tab dicari lewat nama, bukan gid
+    from io import BytesIO
+    from urllib.parse import unquote
+    from openpyxl import load_workbook
+
+    sid = re.search(r"/d/([\w-]+)", url)[1]
+    m = re.search(r"[?&]sheet=([^&]+)", url)
+    cari = unquote(m[1]).strip().lower() if m else "domestik"
+    wb = load_workbook(BytesIO(_unduh_xlsx(sid)), data_only=True, read_only=True)
+    nama = next((n for n in wb.sheetnames if n.strip().lower() == cari), None)
+    if nama is None:
+        nama = next((n for n in wb.sheetnames if cari in n.strip().lower()), None)
+    if nama is None:
+        raise ValueError(f"Tab '{cari}' tidak ada. Tab yang ada: {wb.sheetnames}")
+
+    def teks(v):
+        if v is None:
+            return None
+        if isinstance(v, datetime):
+            return v.strftime("%d-%m-%Y")
+        return str(v).strip().strip('"') or None
+
+    return pd.DataFrame([[teks(v) for v in r] for r in wb[nama].iter_rows(values_only=True)])
+
+
+PRODUK += [p for p in ("Styrofoam", "Majalah", "Kones") if p not in PRODUK]
+
 # ============================================================
 # KOMPONEN BERSAMA (KPI, kartu, grafik, kesimpulan)
 # ============================================================
@@ -1056,6 +1095,10 @@ if mini:
 
 html(_mnav())
 html(HERO)
+css("""<style>
+@keyframes trukjalan { from { transform: translateX(-450px); } to { transform: translateX(360px); } }
+.hero-art .truk { animation: trukjalan 9s linear infinite; }
+</style>""")
 now = datetime.now(ZoneInfo("Asia/Jakarta"))
 html(
     f'<div class="updated"><div class="dot"></div><div class="tx">Terakhir diperbarui:<br>'
@@ -1281,7 +1324,7 @@ table.sx td.k { color:#0B2A6B; font-weight:700; }
     def dlg_panduan():
         peta = [
             ("Total Sampah Masuk", "Landside + Airside + Tenant KSA + Kargo, dijumlahkan sepanjang periode. Internasional tidak dihitung karena langsung dibakar."),
-            ("Total Produk (Hasil Pilah)", "Jumlah 10 kolom produk (Pet, Emberan, Tissue, dst.) sepanjang periode."),
+            ("Total Produk (Hasil Pilah)", f"Jumlah {len(PRODUK)} kolom produk (Pet, Emberan, Tissue, dst.) sepanjang periode."),
             ("Persentase Sampah Terpilah", "Total produk ÷ total masuk × 100, hanya dari hari yang sudah ada data produk."),
             ("Sampah Keluar (catatan harian)", "Keluar Residu + Offtaker + RDF dari tab utama. Dipakai di Home. Berbeda dengan halaman Sampah Keluar yang bersumber dari tab rincian pengiriman."),
             ("Panah naik/turun", "Perbandingan 7 hari terakhir dengan 7 hari sebelumnya, tampil di halaman Sampah Masuk dan Pemilahan bila ada minimal 14 hari data."),
@@ -1398,7 +1441,8 @@ table.sx td.k { color:#0B2A6B; font-weight:700; }
         m = P.get(key)
         if not m:
             return "tab tidak terbaca"
-        hs = [m["kol"].get(_norm(n), "?") for n in names]
+        alias = {"masuk tenant ksa": "masuk ksa", "keluar offtaker": "offtaker", "keluar rdf": "rdf"}
+        hs = [m["kol"].get(_norm(n)) or m["kol"].get(alias.get(_norm(n)), "?") for n in names]
         return f"Kolom {', '.join(hs)}\n({', '.join(names)})"
 
     def _try(fn):
@@ -1427,7 +1471,7 @@ table.sx td.k { color:#0B2A6B; font-weight:700; }
     v_kp = f"{kl[2]:,} pengiriman" if kl else "—"
     v_int = _try(lambda: load_intl()["Masuk Internasional"].sum())
 
-    S_UT, S_IN, S_KE = (f"Tab Domestik (gid {GID})", f"Tab {SHEET_INTL}",
+    S_UT, S_IN, S_KE = ("Tab domestik", f"Tab {SHEET_INTL}",
                         f"Tab {SHEET_KELUAR}")
     HR, H1, HP = "Home", "Sampah Masuk · Domestik", "Pemilahan Sampah"
     H1I, HK = "Sampah Masuk · Internasional", "Sampah Keluar · Domestik"
@@ -1438,20 +1482,28 @@ table.sx td.k { color:#0B2A6B; font-weight:700; }
 
     rows = [
         # ---------- HOME ----------
-        (HR, "Alur ① Masuk → ② Dipilah → ③ Keluar", S_UT,
-         K_MASUK + "\n+ " + kol("utama", *KELUAR),
-         "① SUM(masuk)  ② SUM(produk)  ③ SUM(Residu + Offtaker + RDF)",
-         f"{kg(v_masuk)} → {kg(v_produk)} → {kg(v_keluar)}"),
-        (HR, "Sampah Keluar (catatan harian)", S_UT, kol("utama", *KELUAR),
-         "SUM(Residu + offtaker + RDF) dalam periode", kg(v_keluar)),
-        (HR, "Proporsi Sampah Keluar", S_UT, kol("utama", *KELUAR),
-         "SUM tiap jenis keluar ÷ SUM semua keluar × 100", "—"),
-        (HR, "Kotak Kesimpulan Singkat", "Semua tab", "Dihitung otomatis",
-         "Kalimat disusun dari angka periode yang dipilih, bukan diketik manual", "—"),
+        (HR, "Total Sampah Masuk", S_UT, K_MASUK,
+         "Landside + Airside + KSA + Kargo dalam periode", kg(v_masuk)),
+        (HR, "Sampah Keluar", S_UT, kol("utama", *KELUAR),
+         "Residu + Offtaker + RDF dalam periode", kg(v_keluar)),
+        (HR, "Selisih Masuk vs Keluar", S_UT, kol("utama", "Deviasi"),
+         "Jumlah Deviasi (masuk − keluar) dalam periode", kg(_try(lambda: full["Selisih"].sum()))),
+        (HR, "Selisih Sampai Saat Ini", S_UT, kol("utama", "Deviasi"),
+         "Jumlah Deviasi dari seluruh data, tidak terpengaruh filter periode", kg(_try(lambda: full["Selisih"].sum()))),
+        (HR, "Grafik Harian & Insight Penumpukan", S_UT, kol("utama", "Deviasi"),
+         "Masuk, keluar, selisih harian, dan selisih kumulatif (selisih dijumlahkan terus sejak awal)", "—"),
+        (HR, "Grafik per Sumber Area dan Jenis Pembuangan", S_UT, "Kolom masuk dan keluar di atas",
+         "SUM tiap sumber dan tiap jenis dalam periode", "—"),
+        (HR, "Total Sampah Internasional Masuk", S_IN, kol("intl", "Masuk Internasional"),
+         "SUM dalam periode", kg(v_int)),
+        (HR, "Total Sampah Dibakar", S_IN, "Kolom E\n(Total sampah terbakar)",
+         "SUM dalam periode", kg(_try(lambda: load_bakar()["Dibakar"].sum()))),
+        (HR, "Total Abu", S_IN, "Kolom F\n(Pembuangan abu)",
+         "SUM dalam periode", kg(_try(lambda: load_abu()["Abu"].sum()))),
 
         # ---------- SAMPAH MASUK · DOMESTIK ----------
         (H1, "Total Sampah Masuk", S_UT, K_MASUK,
-         "SUM(Domestik + KSA + Kargo) untuk sumber terpilih dalam periode", kg(v_masuk)),
+         "SUM(Landside + Airside + KSA + Kargo) untuk sumber terpilih", kg(v_masuk)),
         (H1, "Rata-rata per Hari, Hari Tersibuk", S_UT, K_MASUK,
          "AVERAGE dan MAX dari total masuk harian", "—"),
         (H1, "Panah naik/turun", S_UT, "Kolom yang sama dengan KPI-nya",
@@ -1484,16 +1536,16 @@ table.sx td.k { color:#0B2A6B; font-weight:700; }
          "SUM tiap jenis ÷ SUM semua jenis × 100", "—"),
 
         # ---------- SAMPAH KELUAR · INTERNASIONAL ----------
-        (H3, "Total Berat Dibakar", S_IN, kol("intl", "Masuk Internasional"),
-         "SUM(Masuk Internasional). Diasumsikan seluruh sampah internasional dibakar", kg(v_int)),
-        (H3, "Rata-rata, Tertinggi, Hari Tercatat", S_IN, kol("intl", "Masuk Internasional"),
-         "AVERAGE, MAX, dan COUNT dari kolom yang sama (baris kosong tidak dihitung)", "—"),
-        (H3, "Berat Dibakar Harian", S_IN, kol("intl", "Tanggal", "Masuk Internasional"),
-         "Satu batang per tanggal. Angkanya sama dengan Sampah Masuk · Internasional", "—"),
+        (H3, "Total Berat Dibakar", S_IN, "Kolom E\n(Total sampah terbakar)",
+         "SUM(pembakaran pagi + malam) dalam periode", kg(_try(lambda: load_bakar()["Dibakar"].sum()))),
+        (H3, "Rata-rata dan Grafik Harian", S_IN, "Kolom E\n(Total sampah terbakar)",
+         "Hanya hari dengan data bakar lebih dari 0", "—"),
+        (H3, "Total Pembuangan Abu", S_IN, "Kolom F\n(Pembuangan abu)",
+         "SUM dalam periode", kg(_try(lambda: load_abu()["Abu"].sum()))),
 
         # ---------- PEMILAHAN ----------
         (HP, "Total Produk (Hasil Pilah)", S_UT, kol("utama", *PRODUK),
-         "SUM(10 kolom produk) dalam periode", kg(v_produk)),
+         f"SUM({len(PRODUK)} kolom produk) dalam periode", kg(v_produk)),
         (HP, "Persentase Sampah Terpilah", S_UT, kol("utama", *PRODUK) + "\n÷ kolom masuk",
          "SUM(produk) ÷ SUM(total masuk) × 100, hanya hari yang ada data produk. Tren: selisih rata-rata 7 hari (pp)",
          "—" if v_rec is None else f"{v_rec:.2f}%"),
@@ -1532,7 +1584,7 @@ table.sx td.k { color:#0B2A6B; font-weight:700; }
     css("""<style>
     .fm { font-family: Consolas, 'Courier New', monospace; font-size:12px; background:#F3F7FE;
       padding:3px 7px; border-radius:7px; color:#12306B; display:inline-block; line-height:1.5; }
-    .kl { font-weight:600; color:#0B2A6B; white-space:nowrap; }
+    .kl { font-weight:600; color:#0B2A6B; white-space:normal; }
     </style>""")
 
     def _sel(t):
@@ -1594,7 +1646,7 @@ if page == "dashboard" and msk == "internasional":
                delta_html(d_int), spark(bm["Berat (kg)"], "#F5A524", "si1"))
          + kpi("blue", ICON_LINE, "Rata-rata Sampah Masuk per Hari", f"{bm['Berat (kg)'].mean():,.0f} kg",
                "", spark(bm["Berat (kg)"], "#3B8BEB", "si2"))
-         + kpi("purple", ICON_BAR, "Sampah Masuk Tertinggi", f"{top['Berat (kg)']:,.0f} kg",
+         + kpi("purple", ICON_BAR, "Total Sampah Masuk Tertinggi", f"{top['Berat (kg)']:,.0f} kg",
                f'<div class="kpi-d na">{fmt_date(top["Tanggal"])}</div>', "")
          + '</div>')
 
@@ -1643,8 +1695,8 @@ if page == "nilai" or (page == "keluar" and kel == "internasional"):
     # ================= INTERNASIONAL (DIBAKAR) =================
     if page == "keluar":
         try:
-            bk = (load_intl().dropna(subset=["Masuk Internasional"])
-                  .rename(columns={"Masuk Internasional": "Berat (kg)"}))
+            bk = load_bakar()
+            bk = bk[bk["Dibakar"] > 0].rename(columns={"Dibakar": "Berat (kg)"})
         except Exception as e:
             st.error(f"Gagal membaca tab '{SHEET_INTL}': {e}")
             st.stop()
@@ -1949,18 +2001,19 @@ if page == "ringkasan":
 
     html('<div class="kpi-grid">'
          + kc("blue", ICON_TRASH, "Total Sampah Masuk", f"{t_in:,.0f} kg", "Landside + Airside + KSA + Kargo")
-         + kc("purple", ICON_LEAF, "Sampah Keluar", f"{t_out:,.0f} kg", "Residu + Offtaker + RDF")
-         + kc("orange", ICON_BAR, "Selisih Masuk vs Keluar", f"{sel_per:,.0f} kg",
+         + kc("purple", ICON_LEAF, "Total Sampah Keluar", f"{t_out:,.0f} kg", "Residu + Offtaker + RDF")
+         + kc("orange", ICON_BAR, "Selisih Sampah Masuk dengan Sampah Keluar", f"{sel_per:,.0f} kg",
               f"{fmt_date(d0)} – {fmt_date(d1)}")
-         + kc("green", ICON_CUBE, "Selisih Sampai Saat Ini", f"{sel_kini:,.0f} kg",
+         + kc("green", ICON_CUBE, "Selisih Sampah Sampai Saat Ini", f"{sel_kini:,.0f} kg",
               f"Semua data s.d. {tgl_kini}")
          + '</div>')
 
     if not per.empty:
         with st.container(key="card_rg_sisa"):
             html(ctitle(ICON_LINE, "Total Sampah Masuk, Sampah Keluar, Selisih & Selisih Kumulatif Harian (kg)"))
-            panduan_baca("Selisih = sampah masuk dikurangi sampah keluar. Selisih kumulatif = selisih "
-                         "yang terus dijumlahkan sejak awal pencatatan (dibaca di sumbu kanan).")
+            panduan_baca("<b>Selisih</b> = sampah masuk dikurangi sampah keluar.<br>"
+                         "<b>Selisih kumulatif</b> = selisih yang terus dijumlahkan sejak awal "
+                         "pencatatan (dibaca di sumbu kanan).")
             g = ringkas(per, ["Total masuk", "Total keluar", "Selisih"])
             kum = per.groupby(per_waktu(per["Tanggal"]))["Sisa"].last()
             fig = go.Figure()
@@ -2077,13 +2130,14 @@ if page == "ringkasan":
 
     intl = _periode(load_intl, "Masuk Internasional")
     bakar = _periode(load_bakar, "Dibakar")
+    bakar = bakar[bakar["Dibakar"] > 0]
     abu = _periode(load_abu, "Abu")
     abu = abu[abu["Abu"] > 0]
 
     html('<div class="kpi-grid">'
-         + kc("blue", ICON_TRASH, "Total Internasional Masuk",
+         + kc("blue", ICON_TRASH, "Total Sampah Internasional Masuk",
               f"{intl['Masuk Internasional'].sum():,.0f} kg", f"{len(intl)} hari tercatat")
-         + kc("orange", ICON_OUT, "Total Dibakar",
+         + kc("orange", ICON_OUT, "Total Sampah Dibakar",
               f"{bakar['Dibakar'].sum():,.0f} kg", f"{len(bakar)} hari tercatat")
          + kc("purple", ICON_LEAF, "Total Abu",
               f"{abu['Abu'].sum():,.0f} kg", f"{len(abu)} hari tercatat")
@@ -2103,20 +2157,17 @@ if page == "ringkasan":
             fig.add_bar(x=gb["Tanggal"], y=gb["Dibakar"], name="Dibakar",
                         marker_color="#F5A524",
                         hovertemplate="%{y:,.0f} kg<extra>Dibakar</extra>")
-            fig.add_scatter(x=ga["Tanggal"], y=ga["Abu"], name="Abu (sumbu kanan)",
-                            mode="lines+markers", yaxis="y2",
+            fig.add_scatter(x=ga["Tanggal"], y=ga["Abu"], name="Abu",
+                            mode="lines+markers+text",
+                            text=[f"{v:,.0f}" for v in ga["Abu"]], textposition="top center",
+                            textfont=dict(size=11, color="#6B4FD8"),
                             line=dict(color="#6B4FD8", width=2.8), marker=dict(size=8),
                             hovertemplate="%{y:,.0f} kg<extra>Abu</extra>")
             fig.update_layout(
                 barmode="group", bargap=0.25, bargroupgap=0.08,
-                hovermode="x unified", xaxis_hoverformat="%d %b %Y",
-                yaxis2=dict(overlaying="y", side="right", showgrid=False, rangemode="tozero",
-                            title_text="Abu (kg)", tickformat=",.0f",
-                            title_font=dict(size=12, color="#6B4FD8"),
-                            tickfont=dict(size=12, color="#6B4FD8")))
+                hovermode="x unified", xaxis_hoverformat="%d %b %Y")
             style(fig, 380, df["Tanggal"].min())
-            fig.update_yaxes(title_text="Masuk & dibakar (kg)", rangemode="tozero",
-                             selector=dict(overlaying=None))
+            fig.update_yaxes(title_text="Kg", rangemode="tozero")
             st.plotly_chart(fig, config=PLOT_CFG, **STRETCH)
     st.stop()
 
@@ -2267,7 +2318,7 @@ if page == "keluar":
                delta_html(d_kel), spark(keluar_sel, "#8B6CF0", "sk1"))
          + kpi("green", ICON_LINE, "Rata-rata Sampah Keluar" + lab + " per Hari",
                f"{keluar_sel.mean():,.0f} kg", "", spark(keluar_sel, "#2FBF7A", "sk2"))
-         + kpi("orange", ICON_BAR, "Sampah Keluar" + lab + " Tertinggi", f"{keluar_sel.max():,.0f} kg",
+         + kpi("orange", ICON_BAR, "Total Sampah Keluar" + lab + " Tertinggi", f"{keluar_sel.max():,.0f} kg",
                f'<div class="kpi-d na">{fmt_date(hari_top["Tanggal"])}</div>', "")
          + '</div>')
 
@@ -2340,7 +2391,7 @@ if page == "dashboard":
          + kpi("green", ICON_LINE, "Rata-rata Sampah Masuk" + lab + " per Hari",
                f"{masuk_sel[masuk_sel > 0].mean() if tot_masuk else 0:,.0f} kg",
                "", spark(masuk_sel, "#2FBF7A", "sp2"))
-         + kpi("orange", ICON_BAR, "Sampah Masuk" + lab + " Tertinggi", f"{masuk_sel.max():,.0f} kg",
+         + kpi("orange", ICON_BAR, "Total Sampah Masuk" + lab + " Tertinggi", f"{masuk_sel.max():,.0f} kg",
                f'<div class="kpi-d na">{fmt_date(hari_top["Tanggal"])}</div>', "")
          + '</div>')
 
@@ -2432,7 +2483,7 @@ if page == "pemilahan":
         st.plotly_chart(fig, config=PLOT_CFG, **STRETCH)
 
     with st.container(key="card_komposisi"):
-        html(ctitle(ICON_CUBE, "Komposisi Produk Pilahan Berdasarkan Jenis (kg)"))
+        html(ctitle(ICON_CUBE, "Total Produk Pilahan Berdasarkan Jenis (kg)"))
         fig = go.Figure(go.Bar(
             x=kom.index, y=kom.values, marker_color=C_BLUE, cliponaxis=False,
             texttemplate="<b>%{y:,.0f}</b>", textposition="outside", textfont=dict(size=11, color="#0B2A6B"),
@@ -2442,6 +2493,55 @@ if page == "pemilahan":
         fig.update_yaxes(title_text="Kg", title_font=dict(size=12, color="#1B2A4A"),
                          range=[0, max(kom.max() * 1.18, 1)])
         st.plotly_chart(fig, config=PLOT_CFG, **STRETCH)
+
+    with st.container(key="card_kamus"):
+        html(ctitle(ICON_LEAF, "Kenali Jenis Sampah"))
+        css("""<style>
+        .km-box { display:flex; flex-wrap:wrap; gap:10px; margin:6px 0 12px 0; }
+        .km-top { flex:0 0 210px; display:flex; align-items:center; gap:12px; padding:12px 16px;
+          border-radius:14px; background:linear-gradient(135deg,#E3EFFF,#E3F7EC); }
+        .km-top .ic { font-size:34px; line-height:1; }
+        .km-top b { display:block; font-size:17px; color:#0B2A6B; }
+        .km-top span { display:block; font-size:12px; color:#35496F; }
+        .km-grid { flex:1 1 420px; display:flex; flex-wrap:wrap; gap:10px; }
+        .km { flex:1 1 220px; display:flex; flex-direction:column; justify-content:center; background:#F8FBFF;
+          border:1px solid #E6EEFB; border-left:4px solid #1F5FD0; border-radius:14px; padding:10px 14px; }
+        .km b { color:#0B2A6B; font-size:14px; margin-bottom:2px; }
+        .km span { font-size:13px; color:#111827; line-height:1.45; }
+        @media (max-width:900px) { .km-top { flex:1 1 100%; } .km-grid { flex-basis:100%; } }
+        </style>""")
+        ikon = {"rdf": "🔥", "pet": "🍼", "emberan": "🪣", "tissue": "🧻", "plastik": "🛍️",
+                "boncos": "📦", "kardus": "🗃️", "kaleng": "🥫", "beling": "🍾", "catering": "🍱",
+                "rongsok": "🔩", "styrofoam": "🧊", "majalah": "📰", "kones": "🧵"}
+        try:
+            r = baca_csv(f"{BASE}/gviz/tq?sheet={quote('Rekapan sampah keluar')}")
+            i, j = next((i, j) for i in range(10) for j in r.columns
+                        if str(r.iat[i, j]).strip().lower() == "kategori sampah")
+            km = r.iloc[i + 1:, j:j + 3].copy()
+            km.columns = ["kat", "nama", "def"]
+            km["kat"] = km["kat"].ffill().str.strip()
+            km = km.dropna(subset=["nama"]).fillna("Belum ada definisi")
+
+            def ik(k_):
+                return ikon.get(k_.lower(), "♻️")
+
+            def berat(k_):
+                kol = "Keluar RDF" if k_.lower() == "rdf" else k_
+                return df[kol].sum() if kol in df.columns else 0
+
+            daftar = sorted(km["kat"].unique(), key=berat, reverse=True)
+            pilih = st.pills("Kategori", daftar, default=daftar[0], key="km_pilih",
+                             format_func=lambda k_: f"{ik(k_)} {k_}",
+                             label_visibility="collapsed") or daftar[0]
+            isi = km[km["kat"] == pilih]
+            kotak = "".join(
+                f'<div class="km"><b>{esc(n)}</b><span>{esc(d)}</span></div>'
+                for n, d in isi[["nama", "def"]].values)
+            html(f'<div class="km-box"><div class="km-top"><div class="ic">{ik(pilih)}</div><div>'
+                 f'<b>{esc(pilih)}</b><span>{berat(pilih):,.0f} kg · {len(isi)} jenis</span></div></div>'
+                 f'<div class="km-grid">{kotak}</div></div>')
+        except Exception as e:
+            st.info(f"Daftar definisi belum bisa dibaca: {e}")
 
     with st.expander("Lihat data detail"):
         tampil = dp[["Tanggal", "Total masuk"] + PRODUK + ["Total produk", "Recovery rate (%)"]].copy()
