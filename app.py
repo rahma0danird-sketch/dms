@@ -624,7 +624,17 @@ def load_data() -> pd.DataFrame:
         "off-taker": "Keluar offtaker",
         "masuk ksa": "Masuk Tenant KSA",
     })
-    df.columns = [kanon.get(" ".join(str(c).split()).lower(), c) for c in df.columns]
+    kolom, sudah_rdf = [], False
+    for c in df.columns:
+        kunci = " ".join(str(c).split()).lower()
+        if kunci == "rdf 2":
+            kolom.append("Produk RDF")
+        elif kunci in ("rdf", "keluar rdf"):
+            kolom.append("Produk RDF" if sudah_rdf else "Keluar RDF")
+            sudah_rdf = True
+        else:
+            kolom.append(kanon.get(kunci, c))
+    df.columns = kolom
 
     df["Tanggal"] = pd.to_datetime(df["Tanggal"], dayfirst=True, errors="coerce")
     df = df.dropna(subset=["Tanggal"])
@@ -733,8 +743,8 @@ INDEX_ID = "13d7lxTLkyC6e878cVmz53vRkpIHNsYFEAZ5PD7Bh_sw"
 NAMA_BULAN = ["januari", "februari", "maret", "april", "mei", "juni", "juli",
               "agustus", "september", "oktober", "november", "desember"]
 LINK_BULANAN = {   # cadangan manual
-    (2026, 11): "1_t95buyjBT58__5tx5ieyZxr7Vbh9Mt_vxGxN6aFnQI",
-    (2026, 12): "1pdJGMoR9jOSa2anI5DBMDXXA7FOyoNmFbRZUSj8zFIs",
+    (2026, 11): "1-2AY1Necuj8Co-B9ekl5f2h70LY8zcd3kxXyD2LzvbY",
+    (2026, 12): "1qWSzWcwGJnS6TrdeV5b_F_Rldvrugf565BE4-5uXQpM",
 }
 
 
@@ -882,7 +892,7 @@ def baca_csv(url, **kw):   # tab dicari lewat nama, bukan gid
     return pd.DataFrame([[teks(v) for v in r] for r in wb[nama].iter_rows(values_only=True)])
 
 
-PRODUK += [p for p in ("Styrofoam", "Majalah", "Kones") if p not in PRODUK]
+PRODUK += [p for p in ("Styrofoam", "Majalah", "Kones", "Produk RDF") if p not in PRODUK]
 
 # ============================================================
 # KOMPONEN BERSAMA (KPI, kartu, grafik, kesimpulan)
