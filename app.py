@@ -660,7 +660,7 @@ def load_data() -> pd.DataFrame:
     if kol_dev:   # pakai angka dari sheet; yang kosong dihitung sendiri
         selisih = to_rp(df[kol_dev]).fillna(selisih)
     df["Selisih"] = selisih
-    base_masuk = df["Total masuk"]
+    base_masuk = df["Total masuk"].where(df["Total masuk"] > 0)
     df["Recovery rate (%)"] = (df["Total produk"] / base_masuk * 100).where(df["Ada data produk"])
     return df.sort_values("Tanggal").reset_index(drop=True)
 
@@ -1978,7 +1978,8 @@ if df.empty:
     st.warning("Tidak ada data pada rentang tanggal ini.")
     st.stop()
 
-dp = df[df["Ada data produk"]]
+dp = df[df["Ada data produk"]].copy()
+dp["Recovery rate (%)"] = dp["Total produk"] / dp["Total masuk"].where(dp["Total masuk"] > 0) * 100
 tot_masuk_all = df["Total masuk"].sum()
 tot_produk = df["Total produk"].sum()
 tot_keluar = df["Total keluar"].sum()
@@ -2479,7 +2480,7 @@ if page == "pemilahan":
         html(ctitle(ICON_LINE, "Persentase Sampah yang Berhasil Dipilah per Hari (%)"))
         GRAF = "hari"   # grafik ini selalu harian
         g = ringkas(dp, ["Total produk", "Total masuk"])
-        g["Recovery rate (%)"] = g["Total produk"] / g["Total masuk"] * 100
+        g["Recovery rate (%)"] = g["Total produk"] / g["Total masuk"].where(g["Total masuk"] > 0) * 100
         fig = go.Figure(go.Scatter(
             x=g["Tanggal"], y=g["Recovery rate (%)"], mode="lines+markers",
             line=dict(color="#1D63D8", width=2.2), marker=dict(size=6, color="#1D63D8"),
